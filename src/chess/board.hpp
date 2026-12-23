@@ -6,11 +6,13 @@
 #include <stdexcept>
 #include <string>
 #include <cctype>
+#include <algorithm>
 
 #include "utils/string.hpp"
+#include "chess/Move.hpp"
 
 class Board {
-    public:
+    private:
     std::array<std::array<int, 8>, 8> squares;
     std::array<std::array<bool, 2>, 2> castling_rights; // {{wq, wk}, {bq, bk}}
     std::array<int, 2> enpassant_rights; // Coordinates of capturable square
@@ -20,6 +22,13 @@ class Board {
     int white_king_rank = -1;
     int black_king_file = -1;
     int black_king_rank = -1;
+
+    public:
+    static constexpr std::array<std::array<int, 2>, 8> knight_deltas = {{
+        {1, 2}, {2, 1}, {-1, 2}, {2, -1}, {1, -2}, {-2, 1}, {-1, -2}, {-2, -1}
+    }};
+    static constexpr std::string_view fileletters = "abcdefgh";
+    static constexpr std::array<std::string_view, 7> piece_names = {"Blank", "Pawn", "Knight", "Bishop", "Rook", "Queen", "King"};
 
     Board(
         std::array<std::array<int, 8>, 8>& in_squares,
@@ -109,6 +118,8 @@ class Board {
                             break;
                         case 'k':
                             squares.at(file).at(rank) = -6;
+                            black_king_file = file;
+                            black_king_rank = rank;
                             break;
                         case 'P':
                             squares.at(file).at(rank) = 1;
@@ -127,6 +138,8 @@ class Board {
                             break;
                         case 'K':
                             squares.at(file).at(rank) = 6;
+                            white_king_file = file;
+                            white_king_rank = rank;
                             break;
                     }
                     file++;
@@ -168,7 +181,7 @@ class Board {
 
     Board() {}
 
-    bool is_check(int color) {
+    bool is_check(int color) const {
         int king_file = -1;
         int king_rank = -1;
         if (color > 0) {
@@ -178,11 +191,11 @@ class Board {
             king_file = black_king_file;
             king_rank = black_king_rank;
         }
+        int polarized_piece_id;;
 
         // Lateral checks
-        int polarized_piece_id;
         for (int file = king_file + 1; file < 8; file++) {
-            polarized_piece_id = squares[file][king_rank] * color;
+            polarized_piece_id = squares.at(file).at(king_rank) * color;
             if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
                 // Opposing queen or rook on the file
                 return true;
@@ -192,7 +205,7 @@ class Board {
             }
         }
         for (int file = king_file - 1; file >= 0; file--) {
-            polarized_piece_id = squares[file][king_rank] * color;
+            polarized_piece_id = squares.at(file).at(king_rank) * color;
             if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
                 return true;
             } else if (polarized_piece_id != 0) {
@@ -200,7 +213,7 @@ class Board {
             }
         }
         for (int rank = king_rank + 1; rank < 8; rank++) {
-            polarized_piece_id = squares[king_file][rank] * color;
+            polarized_piece_id = squares.at(king_file).at(rank) * color;
             if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
                 return true;
             } else if (polarized_piece_id != 0) {
@@ -208,7 +221,7 @@ class Board {
             }
         }
         for (int rank = king_rank - 1; rank >= 0; rank--) {
-            polarized_piece_id = squares[king_file][rank] * color;
+            polarized_piece_id = squares.at(king_file).at(rank) * color;
             if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
                 return true;
             } else if (polarized_piece_id != 0) {
@@ -216,7 +229,62 @@ class Board {
             }
         }
 
-        // TODO: diagonal checks
+        // Diagonal checks
+        for (int delta = 1; delta <= std::min(7 - king_file, 7 - king_rank); delta++) {
+            polarized_piece_id = squares.at(king_file + delta).at(king_rank + delta) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+        for (int delta = 1; delta <= std::min(king_file, 7 - king_rank); delta++) {
+            polarized_piece_id = squares.at(king_file - delta).at(king_rank + delta) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+        for (int delta = 1; delta <= std::min(7 - king_file, king_rank); delta++) {
+            polarized_piece_id = squares.at(king_file + delta).at(king_rank - delta) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+        for (int delta = 1; delta <= std::min(king_file, king_rank); delta++) {
+            polarized_piece_id = squares.at(king_file - delta).at(king_rank - delta) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+
+        // Knight checks
+        int target_file;
+        int target_rank;
+        for (std::array<int, 2> delta : knight_deltas) {
+            target_file = king_file + delta[0];
+            target_rank = king_rank + delta[1];
+            if ((target_file >= 0) && (target_file < 8) && (target_rank >= 0) && (target_rank < 8)) {
+                polarized_piece_id = squares.at(target_file).at(target_rank) * color;
+                if (polarized_piece_id == -2) {
+                    return true;
+                }
+            }
+        }
+
+        // Pawn checks
+        if ((king_file >= 1) && (squares.at(king_file - 1).at(king_rank + color) * color) == -1) {
+            return true;
+        }
+        if ((king_file <= 6) && (squares.at(king_file + 1).at(king_rank + color) * color) == -1) {
+            return true;
+        }
+        
         return false;
     }
 
@@ -268,6 +336,28 @@ class Board {
                 }
             }
             std::cout << std::endl;
+        }
+    }
+
+    void print_move(Move& move) const {
+        int start_square = squares[move.start_file][move.start_rank];
+        int end_square = squares[move.end_file][move.end_rank];
+
+        // Castling expressed by king capturing own rook
+        if ((start_square == 6 && end_square == 4) || (start_square == -6 && end_square == -4)) {
+            if (move.end_file == 0) {
+                std::cout << "Queenside castle" << std::endl;
+            } else if (move.end_file == 7) {
+                std::cout << "Kingside castle" << std::endl;
+            } else {
+                std::cout << "Invalid castle" << std::endl;
+            }
+        } else {
+            std::cout << piece_names.at(std::abs(start_square));
+            std::cout << " from " << fileletters.at(move.start_file) << move.start_rank + 1 << " to " << fileletters.at(move.end_file) << move.end_rank + 1;
+            if (move.promotion_piece != 0) {
+                std::cout << " promote to " << piece_names.at(std::abs(move.promotion_piece));
+            }
         }
     }
 };

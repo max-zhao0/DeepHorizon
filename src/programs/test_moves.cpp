@@ -10,4 +10,5 @@ int main() {
 
     Move e4(4, 1, 4, 3);
     e4.print(start_board.get_board());
+    return 0;
 }
