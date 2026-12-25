@@ -18,4 +18,14 @@ struct Move{
         end_rank = in_end_rank;
         promotion_piece = in_promotion_piece;
     }
+
+    bool equal(Move& other) {
+        return (
+            (start_file == other.start_file)
+            && (start_rank == other.start_rank)
+            && (end_file == other.end_file)
+            && (end_rank == other.end_rank)
+            && (promotion_piece == other.promotion_piece)
+        );
+    }
 };

@@ -23,9 +23,160 @@ class Board {
     int black_king_file = -1;
     int black_king_rank = -1;
 
+    bool in_bounds(int file, int rank) {
+        return (file < 8) && (file >= 0) && (rank < 8) && (rank >= 0);
+    }
+
+    bool is_check(std::array<std::array<int, 8>, 8>& in_squares, int king_file, int king_rank, int color) const {
+        int polarized_piece_id;;
+
+        // Lateral checks
+        for (int file = king_file + 1; file < 8; file++) {
+            polarized_piece_id = in_squares.at(file).at(king_rank) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
+                // Opposing queen or rook on the file
+                return true;
+            } else if (polarized_piece_id != 0) {
+                // Other obstruction
+                break;
+            }
+        }
+        for (int file = king_file - 1; file >= 0; file--) {
+            polarized_piece_id = in_squares.at(file).at(king_rank) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+        for (int rank = king_rank + 1; rank < 8; rank++) {
+            polarized_piece_id = in_squares.at(king_file).at(rank) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+        for (int rank = king_rank - 1; rank >= 0; rank--) {
+            polarized_piece_id = in_squares.at(king_file).at(rank) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+
+        // Diagonal checks
+        for (int delta = 1; delta <= std::min(7 - king_file, 7 - king_rank); delta++) {
+            polarized_piece_id = in_squares.at(king_file + delta).at(king_rank + delta) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+        for (int delta = 1; delta <= std::min(king_file, 7 - king_rank); delta++) {
+            polarized_piece_id = in_squares.at(king_file - delta).at(king_rank + delta) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+        for (int delta = 1; delta <= std::min(7 - king_file, king_rank); delta++) {
+            polarized_piece_id = in_squares.at(king_file + delta).at(king_rank - delta) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+        for (int delta = 1; delta <= std::min(king_file, king_rank); delta++) {
+            polarized_piece_id = in_squares.at(king_file - delta).at(king_rank - delta) * color;
+            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
+                return true;
+            } else if (polarized_piece_id != 0) {
+                break;
+            }
+        }
+
+        // Knight checks
+        int target_file;
+        int target_rank;
+        for (std::array<int, 2> delta : knight_deltas) {
+            target_file = king_file + delta[0];
+            target_rank = king_rank + delta[1];
+            if (in_bounds(target_file, target_rank)) {
+                polarized_piece_id = in_squares.at(target_file).at(target_rank) * color;
+                if (polarized_piece_id == -2) {
+                    return true;
+                }
+            }
+        }
+
+        // Pawn checks
+        if ((king_file >= 1) && (in_squares.at(king_file - 1).at(king_rank + color) * color) == -1) {
+            return true;
+        }
+        if ((king_file <= 6) && (in_squares.at(king_file + 1).at(king_rank + color) * color) == -1) {
+            return true;
+        }
+        
+        return false;
+    }
+
+    void squares_apply_move(Move& move, std::array<std::array<int, 8>, 8>& in_squares, int& in_king_file, int& in_king_rank) const {
+        // Modifies the squares after a move, leaves everything else untouched
+        int start_square = in_squares[start_file][start_rank];
+        int end_square = in_squares[end_file][end_rank];
+        in_squares[start_file][start_rank] = 0;
+
+        // Castle
+        if ((std::abs(start_square) == 6) && (start_square * end_square == 18)) {
+            in_squares[end_file][end_rank] = 0;
+            if (end_file == 7) {
+                // Kingside
+                in_squares[start_file + 2][start_rank] = start_square;
+                in_squares[start_file + 1][start_rank] = end_square;
+                king_file = start_file + 2;
+            } else if (end_file == 0) {
+                // Queenside
+                in_squares[start_file - 2][start_rank] = start_square;
+                in_squares[start_file - 1][start_rank] = end_square;
+                king_file = start_file - 2;
+            } else {
+                throw std::invalid_argument("squares_apply_move: castling while rook not in corner");
+            }
+        } else if (move.promotion_piece != 0) {
+            in_squares[end_file][end_rank] = promotion_piece;
+        } else {
+            in_squares[end_file][end_rank] = start_square;
+            if (std::abs(start_square) == 6) {
+                king_file = end_file;
+                king_rank = end_rank;
+            }
+            
+            // en passant
+            if ((end_file == en_passant_rights[0]) && (end_rank == en_passant_rights[1])) {
+                in_squares[end_file][end_rank - side_to_move] = 0;
+            }
+        }
+    }
+
+    void leads_to_check(Move& move, int king_file, int king_rank) const {
+        int new_king_file = king_file;
+        int new_king_rank = king_rank;
+        std::array<std::array<int, 8>, 8> test_squares = squares;
+        squares_apply_move(move, test_squares, new_king_file, new_king_rank);
+        return is_check(test_squares, new_king_file, new_king_rank, side_to_move)
+    }
+
     public:
     static constexpr std::array<std::array<int, 2>, 8> knight_deltas = {{
         {1, 2}, {2, 1}, {-1, 2}, {2, -1}, {1, -2}, {-2, 1}, {-1, -2}, {-2, -1}
+    }};
+    static constexpr std::array<std::array<int, 2>, 8> king_deltas = {{
+        {-1, -1}, {-1, 0}, {-1, 1}, {0, -1}, {0, 1}, {1, -1}, {1, 0}, {1, 2}
     }};
     static constexpr std::string_view fileletters = "abcdefgh";
     static constexpr std::array<std::string_view, 7> piece_names = {"Blank", "Pawn", "Knight", "Bishop", "Rook", "Queen", "King"};
@@ -181,111 +332,235 @@ class Board {
 
     Board() {}
 
-    bool is_check(int color) const {
-        int king_file = -1;
-        int king_rank = -1;
-        if (color > 0) {
+    void set_starting_position() {
+        // hashes_since_irrev = {};
+        side_to_move = 1;
+        enpassant_rights.fill(-1);
+        castling_rights.fill({true, true});
+
+        squares[0][0] = 4;
+        squares[1][0] = 2;
+        squares[2][0] = 3;
+        squares[3][0] = 5;
+        squares[4][0] = 6;
+        squares[5][0] = 3;
+        squares[6][0] = 2;
+        squares[7][0] = 4;
+        for (int file = 0; file < 8; file++) {
+            squares[file][1] = 1;
+            squares[file][6] = -1;
+            squares[file][7] = -squares.at(file).at(0);
+            for (int rank = 2; rank <= 5; rank++) {
+                squares.at(file).at(rank) = 0;
+            }
+        }
+        white_king_file = 4;
+        white_king_rank = 0;
+        black_king_file = 4;
+        black_king_rank = 7;
+    }
+
+    bool is_check() const {
+        int king_file;
+        int king_rank;
+        if (side_to_move > 0) {
             king_file = white_king_file;
             king_rank = white_king_rank;
-        } else if (color < 0) {
+        } else {
             king_file = black_king_file;
             king_rank = black_king_rank;
         }
-        int polarized_piece_id;;
+        return is_check(squares, king_file, king_rank, side_to_move);
+    }
 
-        // Lateral checks
-        for (int file = king_file + 1; file < 8; file++) {
-            polarized_piece_id = squares.at(file).at(king_rank) * color;
-            if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
-                // Opposing queen or rook on the file
-                return true;
-            } else if (polarized_piece_id != 0) {
-                // Other obstruction
-                break;
-            }
-        }
-        for (int file = king_file - 1; file >= 0; file--) {
-            polarized_piece_id = squares.at(file).at(king_rank) * color;
-            if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
-                return true;
-            } else if (polarized_piece_id != 0) {
-                break;
-            }
-        }
-        for (int rank = king_rank + 1; rank < 8; rank++) {
-            polarized_piece_id = squares.at(king_file).at(rank) * color;
-            if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
-                return true;
-            } else if (polarized_piece_id != 0) {
-                break;
-            }
-        }
-        for (int rank = king_rank - 1; rank >= 0; rank--) {
-            polarized_piece_id = squares.at(king_file).at(rank) * color;
-            if ((polarized_piece_id == -5) || (polarized_piece_id == -4)) {
-                return true;
-            } else if (polarized_piece_id != 0) {
-                break;
-            }
+    std::vector<Move> get_legal_moves() const {
+        std::vector<Move> moves = {};
+
+        int king_file;
+        int king_rank;
+        std::array<2,int> own_castling_rights;
+        if (side_to_move > 0) {
+            king_file = white_king_file;
+            king_rank = white_king_rank;
+            own_castling_rights = castling_rights[0];
+        } else {
+            king_file = black_king_file;
+            king_rank = black_king_rank;
+            own_castling_rights = castling_rights[1];
         }
 
-        // Diagonal checks
-        for (int delta = 1; delta <= std::min(7 - king_file, 7 - king_rank); delta++) {
-            polarized_piece_id = squares.at(king_file + delta).at(king_rank + delta) * color;
-            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
-                return true;
-            } else if (polarized_piece_id != 0) {
-                break;
+        int piece_id;
+        int polarized_piece_id;
+        int end_file;
+        int end_rank;
+        bool empty_castling_lane;
+        std::array<std::array<int, 8>, 8> castling_test_squares;
+        for (int start_file = 0; start_file < 8; start_file++) {
+            for (int start_rank = 0; start_rank < 8; start_rank++) {
+                piece_id = squares[start_file][start_rank];
+                polarized_piece_id = piece_id * side_to_move;
+
+                if ((polarized_piece_id == 6)) {
+                    // King moves
+                    for (std::array<2,int> delta : king_deltas) {
+                        end_file = start_file + delta[0];
+                        end_rank = start_rank + delta[1];
+                        if (in_bounds(end_file, end_rank) && (side_to_move * squares[end_file][end_rank] <= 0)) {
+                            Move candidate(start_file, start_rank, end_file, end_rank);
+                            if (!leads_to_check(candidate, king_file, king_rank)) {
+                                moves.push_back(candidate);
+                            }
+                        }
+                    }
+
+                    if (own_castling_rights[0]) {
+                        // Queenside castle
+                        empty_castling_lane = true;
+                        for (int test_file = start_file - 1; start_file >= 1, start_file--) {
+                            empty_castling_lane = empty_castling_lane && (squares.at(test_file).at(start_rank) == 0);
+                        }
+                        if (empty_castling_lane) {
+                            Move one_step(start_file, start_rank, start_file-1, start_rank);
+                            Move candidate(start_file, start_rank, 0, start_rank);
+                            if (!leads_to_check(one_step, king_file, king_rank) && !leads_to_check(candidate, king_file, king_rank)) {
+                                moves.push_back(candidate);
+                            }
+                        }
+                    }
+                    if (own_castling_rights[1]) {
+                        // Kingside castle
+                        empty_castling_lane = true;
+                        for (int test_file = start_file + 1; start_file <= 6, start_file++) {
+                            empty_castling_lane = empty_castling_lane && (squares.at(test_file).at(start_rank) == 0);
+                        }
+                        if (empty_castling_lane) {
+                            Move one_step(start_file, start_rank, start_file+1, start_rank);
+                            Move candidate(start_file, start_rank, 7, start_rank);
+                            if (!leads_to_check(one_step, king_file, king_rank) && !leads_to_check(candidate, king_file, king_rank)) {
+                                moves.push_back(candidate);
+                            }
+                        }
+                    }
+                } else if ((polarized_piece_id == 4) || (polarized_piece_id == 5)) {
+                    // Lateral moves
+                    for (int file = start_file + 1; file < 8; file++) {
+                        if (side_to_move * squares[file][start_rank] <= 0) {
+                            Move candidate(start_file, start_rank, file, start_rank);
+                            if (!leads_to_check(candidate, king_file, king_rank)) {
+                                moves.push_back(candidate);
+                            }
+                        }
+                        if (squares[file][start_rank] != 0) {
+                            break;
+                        }
+                    }
+                    for (int file = start_file - 1; file >= 0; file--) {
+                        if (side_to_move * squares[file][start_rank] <= 0) {
+                            Move candidate(start_file, start_rank, file, start_rank);
+                            if (!leads_to_check(candidate, king_file, king_rank)) {
+                                moves.push_back(candidate);
+                            }
+                        }
+                        if (squares[file][start_rank] != 0) {
+                            break;
+                        }
+                    }
+                    for (int rank = start_rank + 1; rank < 8; rank++) {
+                        if (side_to_move * squares[start_file][rank] <= 0) {
+                            Move candidate(start_file, start_rank, start_file, rank);
+                            if (!leads_to_check(candidate, king_file, king_rank)) {
+                                moves.push_back(candidate);
+                            }
+                        }
+                        if (squares[start_file][rank] != 0) {
+                            break;
+                        }
+                    }
+                    for (int rank = start_rank - 1; rank >= 0; rank--) {
+                        if (side_to_move * squares[start_file][rank] <= 0) {
+                            Move candidate(start_file, start_rank, start_file, rank);
+                            if (!leads_to_check(candidate, king_file, king_rank)) {
+                                moves.push_back(candidate);
+                            }
+                        }
+                        if (squares[start_file][rank] != 0) {
+                            break;
+                        }
+                    }
+                } else if ((polarized_piece_id == 3) || (polarized_piece_id == 5)) {
+                    // Diagonal moves
+                } else if ((polarized_piece_id == 2)) {
+                    // Knight moves
+                } else if ((polarized_piece_id == 1)) {
+                    // Pawn moves
+                }
             }
         }
-        for (int delta = 1; delta <= std::min(king_file, 7 - king_rank); delta++) {
-            polarized_piece_id = squares.at(king_file - delta).at(king_rank + delta) * color;
-            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
-                return true;
-            } else if (polarized_piece_id != 0) {
-                break;
+        return moves;
+    }
+
+    Board apply_move(Move& move, bool trusting=false) const {
+        if (!trusting) {
+            bool is_legal = false;
+            for (Move& m : get_legal_moves()) {
+                is_legal = is_legal || move.equal(m);
             }
-        }
-        for (int delta = 1; delta <= std::min(7 - king_file, king_rank); delta++) {
-            polarized_piece_id = squares.at(king_file + delta).at(king_rank - delta) * color;
-            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
-                return true;
-            } else if (polarized_piece_id != 0) {
-                break;
-            }
-        }
-        for (int delta = 1; delta <= std::min(king_file, king_rank); delta++) {
-            polarized_piece_id = squares.at(king_file - delta).at(king_rank - delta) * color;
-            if ((polarized_piece_id == -5) || (polarized_piece_id == -3)) {
-                return true;
-            } else if (polarized_piece_id != 0) {
-                break;
+            if (!is_legal) {
+                throw std::invalid_argument("apply_move: move is not legal");
             }
         }
 
-        // Knight checks
-        int target_file;
-        int target_rank;
-        for (std::array<int, 2> delta : knight_deltas) {
-            target_file = king_file + delta[0];
-            target_rank = king_rank + delta[1];
-            if ((target_file >= 0) && (target_file < 8) && (target_rank >= 0) && (target_rank < 8)) {
-                polarized_piece_id = squares.at(target_file).at(target_rank) * color;
-                if (polarized_piece_id == -2) {
-                    return true;
+        std::array<std::array<int, 8>, 8> new_squares = squares;
+        std::array<std::array<bool, 2>, 2> new_castling_rights = castling_rights;
+        std::array<int, 2> new_enpassant_rights = {-1, -1};
+        int new_white_king_file = white_king_file;
+        int new_white_king_rank = white_king_rank;
+        int new_black_king_file = black_king_file;
+        int new_black_king_rank = black_king_rank;
+
+        int piece = new_squares[move.start_file][move.start_rank];
+
+        if (side_to_move > 0) {
+            squares_apply_move(move, new_squares, new_white_king_file, new_white_king_rank);
+            if (piece == 6) {
+                new_castling_rights[0][0] = false;
+                new_castling_rights[0][1] = false;
+            } else if (piece == 4) {
+                if (start_file >= 4) {
+                    new_castling_rights[0][1] = false;
+                } else if (start_file < 4) {
+                    new_castling_rights[0][0] = false;
+                }
+            }
+        } else {
+            squares_apply_move(move, new_squares, new_black_king_file, new_black_king_rank);
+            if (piece == -6) {
+                new_castling_rights[1][0] = false;
+                new_castling_rights[1][1] = false;
+            } else if (piece == -4) {
+                if (start_file >= 4) {
+                    new_castling_rights[1][1] = false;
+                } else if (start_file < 4) {
+                    new_castling_rights[1][0] = false;
                 }
             }
         }
 
-        // Pawn checks
-        if ((king_file >= 1) && (squares.at(king_file - 1).at(king_rank + color) * color) == -1) {
-            return true;
+        if ((std::abs(piece) == 1) && (end_rank == start_rank + 2*side_to_move)) {
+            en_passant_rights[0] = end_file;
+            en_passant_rights[1] = start_rank + side_to_move;
         }
-        if ((king_file <= 6) && (squares.at(king_file + 1).at(king_rank + color) * color) == -1) {
-            return true;
-        }
-        
-        return false;
+
+        return Board(
+            new_squares,
+            new_castling_rights,
+            new_enpassant_rights,
+            -1 * side_to_move,
+            new_white_king_file,
+            new_white_king_rank,
+            new_black_king_file,
+            new_black_king_rank
+        );
     }
 
     void print() const {
@@ -339,9 +614,9 @@ class Board {
         }
     }
 
-    void print_move(Move& move) const {
-        int start_square = squares[move.start_file][move.start_rank];
-        int end_square = squares[move.end_file][move.end_rank];
+    void print(Move& move) const {
+        int start_square = squares.at(move.start_file).at(move.start_rank);
+        int end_square = squares.at(move.end_file).at(move.end_rank);
 
         // Castling expressed by king capturing own rook
         if ((start_square == 6 && end_square == 4) || (start_square == -6 && end_square == -4)) {
